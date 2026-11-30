@@ -1,3 +1,9 @@
+certhaven (0.11.9-1) trixie; urgency=medium
+
+  * Resetting another user's password asks for the admin's own password.
+
+ -- tvjay <11197859+tvjay@users.noreply.github.com>  Mon, 30 Nov 2026 00:09:02 -0500
+
 certhaven (0.11.8-1) trixie; urgency=medium
 
   * Editing your own user under Settings no longer sets a new password

@@ -68,9 +68,18 @@ def edit(id):
                                  "the keys are protected with each user's own password.")
             if password:
                 accounts.check_new_password(password, form.get("confirm", ""))
+                # Asked again so that an unattended admin session cannot take over another account.
+                ok, _ = accounts.checked_verify(me, form.get("admin_password", ""), request.remote_addr or "?")
+                if not ok:
+                    services.audit("password_reset_failed", user.username)
+                    db.session.commit()
+                    raise ValueError("Your password is incorrect.")
         except ValueError as exc:
             flash(str(exc), "error")
             return _render_form(user, values=form)
+        except accounts.CheckRefused as exc:
+            flash(str(exc), "error")
+            return _render_form(user, values=form), exc.status
 
         changes = []
         if role != user.role:

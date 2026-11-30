@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.9 — 2026-11-30
+
+- **Resetting another user's password asks for your own.** Setting a new password on the edit-user page,
+  including when promoting an auditor, now needs the admin's password, so an unattended admin session cannot
+  take over another account. Wrong guesses are rate limited and recorded in the audit log.
+
 ## 0.11.8 — 2026-11-29
 
 - **Changing your own password always asks for the current one.** Editing your own user under Settings used to
