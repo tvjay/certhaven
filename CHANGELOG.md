@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.8 — 2026-11-29
+
+- **Changing your own password always asks for the current one.** Editing your own user under Settings used to
+  set a new password without it. That page now points you to **My account** instead; admins can still reset
+  other users' passwords there.
+
 ## 0.11.7 — 2026-11-16
 
 - The **Country** box on the new certificate and CSR forms no longer shows a greyed-out `US` as an example. It

@@ -57,6 +57,9 @@ def edit(id):
             demoting_admin = user.role == "admin" and (role != "admin" or disabled)
             if user.id == me.id and (role != user.role or disabled):
                 raise ValueError("You cannot change your own role or disable yourself.")
+            if user.id == me.id and password:
+                # A reset does not ask for the old password, so it is only for other users.
+                raise ValueError("Change your own password under My account, which asks for your current one.")
             if demoting_admin and not user.disabled and accounts.active_admins() <= 1:
                 raise ValueError("Keep at least one active admin.")
             gains_keys = role in ("operator", "admin") and not user.wrapped_key

@@ -1,3 +1,10 @@
+certhaven (0.11.8-1) trixie; urgency=medium
+
+  * Editing your own user under Settings no longer sets a new password
+    without the current one; use My account.
+
+ -- tvjay <11197859+tvjay@users.noreply.github.com>  Sun, 29 Nov 2026 23:22:42 -0500
+
 certhaven (0.11.7-1) trixie; urgency=medium
 
   * No greyed-out "US" example in the Country box of the certificate and

@@ -19,6 +19,11 @@
   {% if user %}
     <label class="check"><input type="checkbox" name="disabled" value="1" {{ 'checked' if values.get('disabled') }}> Disabled (cannot log in)</label>
   {% endif %}
+  {% if user and user.id == current_user.id %}
+  <h3>Password</h3>
+  <p class="small muted">Change your own password under <a href="{{ url_for('account.index') }}">My account</a>,
+    which asks for your current one.</p>
+  {% else %}
   <h3>{{ 'Reset password' if user else 'Temporary password' }}</h3>
   <p class="small muted">{{ 'Leave empty to keep the current password. ' if user }}The user must replace a temporary
     password at their next login. Setting one for an admin or operator needs the private keys unlocked.
@@ -27,6 +32,7 @@
     <label>Password <input type="password" name="password" minlength="{{ min_password }}" {{ 'required' if not user }} autocomplete="new-password"></label>
     <label>Confirm <input type="password" name="confirm" minlength="{{ min_password }}" {{ 'required' if not user }} autocomplete="new-password"></label>
   </div>
+  {% endif %}
   <button class="btn primary">{{ 'Save' if user else 'Create user' }}</button>
   <a class="btn" href="{{ url_for('main.settings', _anchor='users') }}">Cancel</a>
 </form>
