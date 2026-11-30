@@ -13,6 +13,16 @@ def _render_form(user=None, values=None):
                            min_password=MIN_PASSWORD)
 
 
+def _check_own_password(me, failed_action, username):
+    """Asked again before setting anyone's password, so that an unattended admin session cannot create an
+    account or take one over."""
+    ok, _ = accounts.checked_verify(me, request.form.get("admin_password", ""), request.remote_addr or "?")
+    if not ok:
+        services.audit(failed_action, username)
+        db.session.commit()
+        raise ValueError("Your password is incorrect.")
+
+
 @bp.route("/users")
 def index():
     # Users are managed on Settings; this keeps old links and bookmarks working.
@@ -30,9 +40,13 @@ def new():
             role = accounts.check_role(form.get("role"))
             password = form.get("password", "")
             accounts.check_new_password(password, form.get("confirm", ""))
+            _check_own_password(current_user(), "user_create_failed", username)
         except ValueError as exc:
             flash(str(exc), "error")
             return _render_form(values=form)
+        except accounts.CheckRefused as exc:
+            flash(str(exc), "error")
+            return _render_form(values=form), exc.status
         user = User(username=username, role=role, session_version=0)
         accounts.set_password(user, password, temporary=True)   # keyed roles need the vault unlocked
         db.session.add(user)
@@ -68,12 +82,7 @@ def edit(id):
                                  "the keys are protected with each user's own password.")
             if password:
                 accounts.check_new_password(password, form.get("confirm", ""))
-                # Asked again so that an unattended admin session cannot take over another account.
-                ok, _ = accounts.checked_verify(me, form.get("admin_password", ""), request.remote_addr or "?")
-                if not ok:
-                    services.audit("password_reset_failed", user.username)
-                    db.session.commit()
-                    raise ValueError("Your password is incorrect.")
+                _check_own_password(me, "password_reset_failed", user.username)
         except ValueError as exc:
             flash(str(exc), "error")
             return _render_form(user, values=form)

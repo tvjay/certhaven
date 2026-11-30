@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.10 — 2026-11-30
+
+- **Adding a user asks for your own password.** An unattended admin session can no longer create an account,
+  including a new admin. Wrong guesses are rate limited and recorded in the audit log.
+
 ## 0.11.9 — 2026-11-30
 
 - **Resetting another user's password asks for your own.** Setting a new password on the edit-user page,
