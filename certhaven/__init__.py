@@ -8,12 +8,12 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .models import db, upgrade_schema
 
-__version__ = "0.11.10"
+__version__ = "0.11.11"
 
 # Where users of this instance can get its source code, linked from every page. certhaven is licensed under
-# the AGPL: if you run a modified version for others, point this at the source of your version.
+# the GPL: if you distribute a modified version, point this at the source of your version.
 SOURCE_URL = "https://github.com/tvjay/certhaven"
-LICENSE_NAME = "AGPL-3.0-or-later"
+LICENSE_NAME = "GPL-3.0-or-later"
 
 
 def build_date():

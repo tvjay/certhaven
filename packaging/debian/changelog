@@ -1,3 +1,9 @@
+certhaven (0.11.11-1) trixie; urgency=medium
+
+  * License changed to the GNU GPL v3.0 or later.
+
+ -- tvjay <11197859+tvjay@users.noreply.github.com>  Sun, 13 Dec 2026 12:00:00 -0500
+
 certhaven (0.11.10-1) trixie; urgency=medium
 
   * Adding a user asks for the admin's own password.

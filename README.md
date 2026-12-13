@@ -1,6 +1,6 @@
 # certhaven
 
-[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
+[![License: GPL v3](https://img.shields.io/badge/License-GPL_v3-blue.svg)](LICENSE)
 
 **A self-hosted private certificate authority with a web UI.** certhaven builds a CA hierarchy, issues and signs
 certificates, revokes them and publishes CRLs, all from a small web app on a Debian server, so a team shares one
@@ -199,11 +199,11 @@ certhaven holds the keys to your CA, so please report vulnerabilities privately,
 
 ## License
 
-certhaven is free software under the [GNU Affero General Public License v3.0 or later](LICENSE) (AGPL).
+certhaven is free software under the [GNU General Public License v3.0 or later](LICENSE) (GPL).
 
-The AGPL keeps certhaven open wherever it runs: if you modify it and let other people use your version over a
-network, you must offer them its source code. Every page links to the source (the **Source code** link at the
-bottom). If you run a modified version, point that link at your own code by changing `SOURCE_URL` in
+The GPL lets you use, modify and share certhaven, and requires that anyone you give a modified version to also
+gets its source code under the same license. Every page links to the source (the **Source code** link at the
+bottom). If you distribute a modified version, point that link at your own code by changing `SOURCE_URL` in
 `certhaven/__init__.py`. Using certhaven unmodified carries no extra obligations.
 
 Built with [Flask](https://flask.palletsprojects.com/), [SQLAlchemy](https://www.sqlalchemy.org/) and

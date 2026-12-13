@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.11 — 2026-12-13
+
+- **License changed to the GNU General Public License v3.0 or later** (GPL), from the AGPL. Earlier releases
+  stay available under the AGPL.
+
 ## 0.11.10 — 2026-11-30
 
 - **Adding a user asks for your own password.** An unattended admin session can no longer create an account,
