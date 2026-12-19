@@ -7,7 +7,7 @@ from .. import __version__, accounts, backups, build_date, notify, services
 from ..models import (CSR, ROLE_DESCRIPTIONS, TIME_DISPLAYS, AuditLog, Certificate, Key, User, db, get_setting,
                       set_setting, utcnow)
 from ..security import current_user
-from . import download
+from . import confirm_own_password, download
 
 bp = Blueprint("main", __name__)
 
@@ -84,14 +84,14 @@ def settings():
 def notify_save():
     form = request.form
     values = {key: form.get(key.lower(), "") for key in notify.FIELDS if key != "SMTP_PASSWORD"}
-    # The password field is write-only: blank keeps the stored one.
-    if form.get("smtp_password"):
-        values["SMTP_PASSWORD"] = form["smtp_password"]
-    elif form.get("clear_password"):
-        values["SMTP_PASSWORD"] = ""
-    else:
-        values["SMTP_PASSWORD"] = notify.read_config().get("SMTP_PASSWORD", "")
     try:
+        # The password field is write-only: blank keeps the stored one.
+        if form.get("smtp_password"):
+            values["SMTP_PASSWORD"] = form["smtp_password"]
+        elif form.get("clear_password"):
+            values["SMTP_PASSWORD"] = ""
+        else:
+            values["SMTP_PASSWORD"] = notify.kept_password(values)
         clean = notify.save_config(values)
     except ValueError as exc:
         flash(f"Email settings not saved: {exc}", "error")
@@ -139,8 +139,13 @@ def regenerate_crls():
     return redirect(request.referrer or url_for(".dashboard"))
 
 
-@bp.route("/settings/backup")
+@bp.post("/settings/backup")
 def backup():
+    try:
+        confirm_own_password("backup_failed")
+    except (ValueError, accounts.CheckRefused) as exc:
+        flash(f"No backup was downloaded: {exc}", "error")
+        return redirect(url_for(".settings") + "#backup")
     data = backups.serialize(current_app.config["DB_PATH"])
     services.audit("backup")
     db.session.commit()
@@ -153,10 +158,7 @@ def restore():
     filename = os.path.basename(upload.filename) if upload and upload.filename else ""
     username = current_user().username
     try:
-        ok, _ = accounts.checked_verify(current_user(), request.form.get("password", ""),
-                                        request.remote_addr or "?")
-        if not ok:
-            raise ValueError("Your password is incorrect.")
+        confirm_own_password("restore_failed", field="password")
         if not filename:
             raise ValueError("Choose a backup file.")
         saved = backups.restore(upload.read())

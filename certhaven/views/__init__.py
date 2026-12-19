@@ -2,7 +2,36 @@ import re
 
 from flask import Response, request
 
+from .. import accounts
 from ..crypto.certs import SUBJECT_KEYS
+from ..security import current_user
+
+
+def confirm_own_password(failed_action, detail="", field="admin_password"):
+    """accounts.confirm_own_password for the logged-in user, with the password from this request's form."""
+    accounts.confirm_own_password(current_user(), request.form.get(field, ""), request.remote_addr or "?",
+                                  failed_action, detail)
+
+
+# Someone who gets hold of an exported file can guess its password without limit, so this does not follow a
+# lower account minimum.
+FILE_MIN_PASSWORD = 12
+
+
+def file_password(required=False):
+    """The password for an exported key file, from this request's form. None when the user ticked the box to
+    export without one, unless required."""
+    password = request.form.get("password", "")
+    if password != request.form.get("confirm", ""):
+        raise ValueError("The passwords do not match.")
+    if not password and not required:
+        if not request.form.get("unencrypted"):
+            raise ValueError("Enter a password for the file, or tick “Export without a password” to download it "
+                             "unprotected.")
+        return None
+    if len(password) < FILE_MIN_PASSWORD:
+        raise ValueError(f"Use at least {FILE_MIN_PASSWORD} characters for the file password.")
+    return password
 
 
 def subject_from_form(form):

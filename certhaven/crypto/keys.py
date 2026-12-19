@@ -3,6 +3,8 @@ import hashlib
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, rsa
 
+from . import openssl
+
 ALGORITHMS = {
     "rsa2048": "RSA 2048",
     "rsa3072": "RSA 3072",
@@ -85,10 +87,9 @@ def public_pem(key):
 
 
 def to_pem(private_key, password=None):
-    enc = (serialization.BestAvailableEncryption(password.encode()) if password
-           else serialization.NoEncryption())
-    return private_key.private_bytes(serialization.Encoding.PEM,
-                                     serialization.PrivateFormat.PKCS8, enc)
+    pem = private_key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                    serialization.NoEncryption())
+    return openssl.encrypt_pem(pem, password) if password else pem
 
 
 def load_private(data, password=None):

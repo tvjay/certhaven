@@ -242,6 +242,7 @@ class DeletedRevocation(db.Model):
     revocation_reason = db.Column(db.String(40))
     not_after = db.Column(db.DateTime, nullable=False)
     deleted_at = db.Column(db.DateTime, default=utcnow, nullable=False)
+    pubkey_fp = db.Column(db.String(64))   # so a compromised key stays refused; empty for rows from before 0.11.12
 
     ca = db.relationship("Certificate", back_populates="deleted_revocations")
 
@@ -313,6 +314,7 @@ def upgrade_schema():
     _add_column("certificates", "pubkey_fp", "VARCHAR(64)")
     _add_column("csrs", "pubkey_fp", "VARCHAR(64)")
     _add_column("certificates", "crl_days", "INTEGER")
+    _add_column("deleted_revocations", "pubkey_fp", "VARCHAR(64)")
     # 0.9.1 kept the time display per user; it is now the global "time_display" setting.
     if "time_display" in {row[1] for row in db.session.execute(db.text("PRAGMA table_info(users)"))}:
         db.session.execute(db.text("ALTER TABLE users DROP COLUMN time_display"))

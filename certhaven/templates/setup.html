@@ -8,8 +8,11 @@
      password manager. You can add more users afterwards.</p>
   <form method="post">
     {{ csrf_field() }}
+    <label>Setup code <input name="setup_code" required autofocus autocomplete="off" autocapitalize="none" spellcheck="false" class="mono">
+      <small>Shown when certhaven was installed. To see it again, run <code>sudo cat {{ code_path }}</code> on the
+        server.</small></label>
     <label>Username <input name="username" value="admin" required autocomplete="username" autocapitalize="none"></label>
-    <label>Password <input type="password" name="password" minlength="{{ min_password }}" required autofocus autocomplete="new-password"></label>
+    <label>Password <input type="password" name="password" minlength="{{ min_password }}" required autocomplete="new-password"></label>
     <label>Confirm password <input type="password" name="confirm" minlength="{{ min_password }}" required autocomplete="new-password"></label>
     <label>Public base URL (optional)
       <input name="base_url" placeholder="http://pki.example.internal">

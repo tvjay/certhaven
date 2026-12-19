@@ -10,10 +10,10 @@ from ..security import MIN_PASSWORD, current_user, is_configured, login_session,
 bp = Blueprint("auth", __name__)
 
 
-def _check_password(user, password):
+def _check_password(user, password, failed_action, detail=""):
     """Returns ((ok, dek), None), or (None, status) after flashing why no check was run."""
     try:
-        return accounts.checked_verify(user, password, request.remote_addr or "?"), None
+        return accounts.checked_verify(user, password, request.remote_addr or "?", failed_action, detail), None
     except accounts.CheckRefused as exc:
         flash(str(exc), "error")
         return None, exc.status
@@ -35,6 +35,7 @@ def setup():
     if request.method == "POST":
         base_url = request.form.get("base_url", "").strip().rstrip("/")
         try:
+            accounts.check_setup_code(request.form.get("setup_code", ""))
             username = accounts.clean_username(request.form.get("username", ""))
             password = request.form.get("password", "")
             accounts.check_new_password(password, request.form.get("confirm", ""))
@@ -53,10 +54,12 @@ def setup():
             g.user = user
             services.audit("setup", f"Initial setup; admin {username} created")
             db.session.commit()
+            accounts.forget_setup_code()
             login_session(user)
             flash("Setup complete. Start by creating a root CA.", "success")
             return redirect(url_for("main.dashboard"))
-    return render_template("setup.html", min_password=MIN_PASSWORD)
+    accounts.setup_code()   # make sure there is one to look up
+    return render_template("setup.html", min_password=MIN_PASSWORD, code_path=accounts.setup_code_path())
 
 
 @bp.route("/login", methods=["GET", "POST"])
@@ -66,7 +69,9 @@ def login():
     if request.method == "POST":
         username = request.form.get("username", "")
         user = accounts.find(username)
-        result, status = _check_password(user, request.form.get("password", ""))
+        # Name the account only if it exists, so a password typed into the wrong box is not logged.
+        result, status = _check_password(user, request.form.get("password", ""), "login_failed",
+                                         f"user {user.username}" if user else "unknown or disabled user")
         if status:
             return render_template("login.html", next=request.form.get("next", "")), status
         ok, dek = result
@@ -85,9 +90,6 @@ def login():
             if user.must_change_password:
                 return redirect(url_for("account.index"))
             return redirect(safe_next(request.form.get("next")))
-        # Name the account only if it exists, so a password typed into the wrong box is not logged.
-        services.audit("login_failed", f"user {user.username}" if user else "unknown or disabled user")
-        db.session.commit()
         flash("Incorrect username or password.", "error")
     return render_template("login.html", next=request.values.get("next", ""))
 
@@ -98,7 +100,7 @@ def unlock():
     if vault.unlocked:
         return redirect(target)
     if request.method == "POST":
-        result, status = _check_password(current_user(), request.form.get("password", ""))
+        result, status = _check_password(current_user(), request.form.get("password", ""), "unlock_failed")
         if status:
             return render_template("unlock.html", next=target), status
         ok, dek = result
@@ -109,8 +111,6 @@ def unlock():
             db.session.commit()
             flash("Private keys unlocked.", "success")
             return redirect(target)
-        services.audit("unlock_failed")
-        db.session.commit()
         flash("Incorrect password.", "error")
     return render_template("unlock.html", next=target)
 
@@ -127,10 +127,12 @@ def lock():
 @bp.post("/logout")
 def logout():
     user = current_user()
+    # The session lives in a signed cookie, so clearing it here would not stop a copy of it from working.
+    user.session_version += 1
     services.audit("logout")
     db.session.commit()
     if user.keyed:
         vault.lock()
     session.clear()
-    flash("Logged out." + (" Private keys are locked." if user.keyed else ""), "success")
+    flash("Logged out on all your devices." + (" Private keys are locked." if user.keyed else ""), "success")
     return redirect(url_for("auth.login"))

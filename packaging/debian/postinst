@@ -18,6 +18,13 @@ make_temporary_tls() {
     echo "certhaven: created a temporary 30-day self-signed certificate for the admin UI."
 }
 
+# The first admin can only be created with this code, so a stranger who finds a new install cannot claim it.
+make_setup_code() {
+    if [ ! -s /var/lib/certhaven/certhaven.db ] && [ ! -e /var/lib/certhaven/setup_code ]; then
+        openssl rand -hex 10 | install -o certhaven -g certhaven -m 0600 /dev/stdin /var/lib/certhaven/setup_code
+    fi
+}
+
 install_nginx_site() {
     if [ ! -e "$SITE" ]; then
         cp /usr/share/certhaven/nginx-certhaven.conf "$SITE"
@@ -80,6 +87,7 @@ case "$1" in
                     --shell /usr/sbin/nologin --quiet certhaven
         fi
         install -d -o certhaven -g certhaven -m 0700 /var/lib/certhaven
+        make_setup_code
         make_temporary_tls
         install_nginx_site
         python3 -m compileall -q "$APP/certhaven" >/dev/null || true
@@ -102,9 +110,10 @@ case "$1" in
             fi
         fi
 
-        if [ ! -s /var/lib/certhaven/certhaven.db ]; then
+        if [ -s /var/lib/certhaven/setup_code ]; then   # removed once the first admin exists
             fqdn=$(hostname -f 2>/dev/null || hostname)
             echo "certhaven: open https://$fqdn/ to create the first admin account."
+            echo "certhaven: setup code: $(cat /var/lib/certhaven/setup_code)"
         fi
         ;;
 esac

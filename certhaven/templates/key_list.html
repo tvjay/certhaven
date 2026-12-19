@@ -56,9 +56,10 @@
           <summary>Export…</summary>
           <form method="post" action="{{ url_for('keys.export', id=k.id) }}">
             {{ csrf_field() }}
-            <input type="password" name="password" placeholder="Password" autocomplete="new-password">
-            <input type="password" name="confirm" placeholder="Confirm" autocomplete="new-password">
+            <input type="password" name="password" placeholder="Password for the file" minlength="12" autocomplete="new-password">
+            <input type="password" name="confirm" placeholder="Confirm file password" autocomplete="new-password">
             <label class="check small"><input type="checkbox" name="unencrypted" value="1"> Export without a password</label>
+            <input type="password" name="admin_password" placeholder="Your certhaven password" aria-label="Your certhaven password" autocomplete="current-password" required>
             <button class="btn small">Download PEM</button>
           </form>
           <a class="small" href="{{ url_for('keys.public', id=k.id) }}">Public key only</a>

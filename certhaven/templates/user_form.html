@@ -33,7 +33,8 @@
     <label>Confirm <input type="password" name="confirm" minlength="{{ min_password }}" {{ 'required' if not user }} autocomplete="new-password"></label>
   </div>
   <label>Your password <input type="password" name="admin_password" {{ 'required' if not user }} autocomplete="current-password">
-    <small>{% if user %}Your own password, needed only when setting a new one for {{ user.username }}.{% else %}Your
+    <small>{% if user %}Your own password, needed when setting a new one for {{ user.username }},
+      giving them a higher role or enabling their account again.{% else %}Your
       own password, to confirm that you are adding this user.{% endif %}</small></label>
   {% endif %}
   <button class="btn primary">{{ 'Save' if user else 'Create user' }}</button>

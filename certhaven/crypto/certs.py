@@ -41,7 +41,7 @@ EXT_KEY_USAGES = [
 _KU_ATTR = {name: attr for name, attr, _ in KEY_USAGES}
 _KU_LABEL = {attr: label for _, attr, label in KEY_USAGES}
 _EKU_OID = {name: oid for name, oid, _ in EXT_KEY_USAGES}
-_EKU_NAME = {oid: name for name, oid, _ in EXT_KEY_USAGES}
+
 _EKU_LABEL = {oid: label for _, oid, label in EXT_KEY_USAGES}
 
 _DNS_RE = re.compile(r"^(\*\.)?([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9])?\.)*[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9])?$")
@@ -177,8 +177,9 @@ def _aki_for(issuer_cert):
 
 
 def issue(*, subject, public_key, signer_key, issuer_cert, profile, sans, not_before, not_after,
-          serial=None, crl_url=None, aia_url=None):
-    """Build and sign a certificate. issuer_cert=None means self-signed with signer_key."""
+          serial=None, crl_url=None, aia_url=None, kept=()):
+    """Build and sign a certificate. issuer_cert=None means self-signed with signer_key.
+    kept: extensions to copy as they are from the certificate being renewed."""
     builder = (
         x509.CertificateBuilder()
         .subject_name(subject)
@@ -199,8 +200,13 @@ def issue(*, subject, public_key, signer_key, issuer_cert, profile, sans, not_be
         builder = builder.add_extension(x509.ExtendedKeyUsage(ekus), critical=False)
     if sans:
         builder = builder.add_extension(x509.SubjectAlternativeName(sans), critical=len(subject) == 0)
-    ski = key_identifier(public_key)
-    builder = builder.add_extension(ski, critical=False)
+    for ext in kept:
+        builder = builder.add_extension(ext.value, critical=ext.critical)
+    # A renewed CA keeps its key identifier, which the certificates it already issued point to.
+    ski = next((ext.value for ext in kept if isinstance(ext.value, x509.SubjectKeyIdentifier)), None)
+    if ski is None:
+        ski = key_identifier(public_key)
+        builder = builder.add_extension(ski, critical=False)
     if issuer_cert:
         builder = builder.add_extension(_aki_for(issuer_cert), critical=False)
         if crl_url:
@@ -233,22 +239,18 @@ def get_sans(obj):
         return []
 
 
-def profile_from_cert(cert):
-    profile = Profile()
+# Set anew on renewal: they describe the issuer or the old certificate itself.
+_NOT_KEPT = (x509.BasicConstraints, x509.AuthorityKeyIdentifier, x509.CRLDistributionPoints, x509.FreshestCRL,
+             x509.AuthorityInformationAccess, x509.PrecertificateSignedCertificateTimestamps, x509.PrecertPoison)
+
+
+def for_renewal(cert):
+    """(profile, extensions to keep) for renewing cert. Everything else is copied exactly, including extensions
+    certhaven does not know, so that renewing never lifts a limit such as Name Constraints. The profile only
+    carries the CA flag and path length, which the issuer may still shorten."""
     bc = basic_constraints(cert)
-    if bc:
-        profile.is_ca, profile.path_length = bc.ca, bc.path_length
-    try:
-        ku = cert.extensions.get_extension_for_class(x509.KeyUsage).value
-        profile.key_usage = [name for name, attr, _ in KEY_USAGES if getattr(ku, attr)]
-    except x509.ExtensionNotFound:
-        pass
-    try:
-        eku = cert.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value
-        profile.ext_key_usage = [_EKU_NAME[oid] for oid in eku if oid in _EKU_NAME]
-    except x509.ExtensionNotFound:
-        pass
-    return profile, get_sans(cert)
+    profile = Profile(is_ca=bc.ca, path_length=bc.path_length) if bc else Profile()
+    return profile, [ext for ext in cert.extensions if not isinstance(ext.value, _NOT_KEPT)]
 
 
 def colon_hex(data):

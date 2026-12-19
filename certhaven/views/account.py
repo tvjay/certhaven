@@ -21,10 +21,9 @@ def password():
     try:
         accounts.check_new_password(new, request.form.get("confirm", ""))
         # Same per-IP limit as login and unlock, so a stolen session cannot guess the password.
-        ok, dek = accounts.checked_verify(user, request.form.get("current", ""), request.remote_addr or "?")
+        ok, dek = accounts.checked_verify(user, request.form.get("current", ""), request.remote_addr or "?",
+                                          "password_change_failed")
         if not ok:
-            services.audit("password_change_failed")
-            db.session.commit()
             raise ValueError("The current password is incorrect.")
         if new == request.form.get("current", ""):
             raise ValueError("Choose a password different from the current one.")

@@ -10,8 +10,8 @@ from ..crypto import certs as certlib
 from ..crypto import crl as crllib
 from ..crypto import keys as keylib
 from ..models import Certificate, Key, Template, db, utcnow
-from ..security import current_user, has_role, require_role
-from . import download, safe_filename, subject_from_form, subject_values
+from ..security import has_role, require_role
+from . import confirm_own_password, download, file_password, safe_filename, subject_from_form, subject_values
 
 bp = Blueprint("certs", __name__)
 
@@ -242,23 +242,26 @@ def pkcs12(id):
     if row.key is None:
         flash("The private key for this certificate is not in the database.", "error")
         return redirect(url_for(".detail", id=id))
+    status = 200
     if request.method == "POST":
-        password = request.form.get("password", "")
-        if password != request.form.get("confirm", ""):
-            flash("The passwords do not match.", "error")
-        elif not password and not request.form.get("unencrypted"):
-            flash("Enter a password, or tick “Export without a password” to download the file unprotected.",
-                  "error")
+        try:
+            password = file_password()
+            confirm_own_password("export_pkcs12_failed", row.name)
+        except ValueError as exc:
+            flash(str(exc), "error")
+        except accounts.CheckRefused as exc:
+            flash(str(exc), "error")
+            status = exc.status
         else:
             chain = [c.x509 for c in services.chain(row)] if request.form.get("chain") else []
             data = bundle.pkcs12_bytes(row.name, services.load_private_key(row.key), row.x509, chain,
-                                       password or None)
+                                       password)
             services.audit("export_pkcs12", f"{row.name} serial {row.serial} "
                            f"({'encrypted' if password else 'unencrypted'})")
             db.session.commit()
             return download(data, f"{safe_filename(row.name, f'cert-{row.id}')}.p12",
                             "application/x-pkcs12")
-    return render_template("pkcs12.html", row=row)
+    return render_template("pkcs12.html", row=row), status
 
 
 @bp.post("/certs/<int:id>/crl")
@@ -313,9 +316,7 @@ def crl_days(id):
 # Taking a key offline is two steps: download an encrypted copy, then remove the key. The second
 # step only works within this window after the first, in the same session, for the same key.
 OFFLINE_CONFIRM_SECONDS = 3600
-# The offline file is the only copy of a CA key, so its password is never shorter than this, even on an
-# instance that lowers the account password minimum.
-OFFLINE_FILE_MIN_PASSWORD = 12
+
 
 
 def _offline_download(row):
@@ -330,12 +331,11 @@ def offline_export(id):
     row = db.get_or_404(Certificate, id)
     if not row.is_ca or row.key is None:
         abort(404)
-    password = request.form.get("password", "")
-    if password != request.form.get("confirm", ""):
-        flash("The passwords do not match.", "error")
-    elif len(password) < OFFLINE_FILE_MIN_PASSWORD:
-        flash(f"Use a password of at least {OFFLINE_FILE_MIN_PASSWORD} characters: this file is the only copy of the key.",
-              "error")
+    try:
+        password = file_password(required=True)
+        confirm_own_password("export_offline_key_failed", row.name)
+    except (ValueError, accounts.CheckRefused) as exc:
+        flash(str(exc), "error")
     else:
         data = bundle.pkcs12_bytes(row.name, services.load_private_key(row.key), row.x509,
                                    [c.x509 for c in services.chain(row)], password)
@@ -358,10 +358,7 @@ def offline_remove(id):
             raise ValueError("Download the offline copy first (step 1), then remove the key within an hour.")
         if not request.form.get("stored"):
             raise ValueError("Confirm that the file and its password are stored safely.")
-        ok, _ = accounts.checked_verify(current_user(), request.form.get("password", ""),
-                                        request.remote_addr or "?")
-        if not ok:
-            raise ValueError("Your password is incorrect.")
+        confirm_own_password("key_offline_failed", row.name, field="password")
         fingerprint = row.key.fingerprint
         crl = services.take_key_offline(row)
         services.audit("key_offline", f"{row.name} key {fingerprint}; CRL #{crl.number} valid until "
@@ -374,5 +371,6 @@ def offline_remove(id):
     session.get("offline_export", {}).pop(str(row.id), None)
     session.modified = True
     flash(f"The private key for {row.name} is offline. Its CRL is valid until {crl.next_update:%Y-%m-%d}; "
-          "import the key file under Import before then to re-sign it.", "success")
+          "import the key file under Import before then to re-sign it. Earlier backups still hold the key: see "
+          "Private key on this page.", "success")
     return redirect(url_for(".detail", id=id))

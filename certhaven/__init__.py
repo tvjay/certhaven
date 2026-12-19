@@ -8,7 +8,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .models import db, upgrade_schema
 
-__version__ = "0.11.11"
+__version__ = "0.11.13"
 
 # Where users of this instance can get its source code, linked from every page. certhaven is licensed under
 # the GPL: if you distribute a modified version, point this at the source of your version.

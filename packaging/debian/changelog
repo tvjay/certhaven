@@ -1,3 +1,20 @@
+certhaven (0.11.13-1) trixie; urgency=high
+
+  * Security fixes: stronger exported key files, renewals keep every limit,
+    logging in does not reset the password limit for other accounts, and
+    first-time setup needs the code printed at installation.
+  * New command certhaven-purge-offline-keys cleans old backups.
+
+ -- tvjay <11197859+tvjay@users.noreply.github.com>  Sat, 19 Dec 2026 02:01:06 -0500
+
+certhaven (0.11.12-1) trixie; urgency=high
+
+  * Security fixes: exports, backups and granting access ask for your
+    password; logout ends every session; weak CSR keys and compromised
+    keys are refused; safer redirects; every wrong password is audited.
+
+ -- tvjay <11197859+tvjay@users.noreply.github.com>  Sat, 19 Dec 2026 01:40:03 -0500
+
 certhaven (0.11.11-1) trixie; urgency=medium
 
   * License changed to the GNU GPL v3.0 or later.

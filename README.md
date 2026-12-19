@@ -70,9 +70,12 @@ admin-only unless it is explicitly granted to a lower role, so new features fail
 - **Public endpoints keep working while locked.** `/crl/<id>.crl` and `/ca/<id>.crt` serve already-signed
   data. CRLs due within 7 days are re-signed whenever an admin or operator unlocks the keys, and the email
   alerts warn you before one expires.
+- **Sensitive actions ask for your password again:** exporting a private key, downloading or restoring a backup,
+  adding a user, resetting a password, raising a role and enabling an account. A wrong one is audited and included
+  in the email alerts.
 - **Web hardening:** CSRF tokens on every form, `Secure`/`HttpOnly`/`SameSite` cookies, a strict
-  Content-Security-Policy, login throttling (per IP in the app and in nginx), at most two password checks at a
-  time, sessions that end after 12 hours or when a user's password, role or status changes.
+  Content-Security-Policy, login throttling (per IP in the app and in nginx; logging in to one account does not reset it for others), at most two password checks at a
+  time, sessions that end after 12 hours, when the user logs out, or when their password, role or status changes.
 - **Host hardening:** a sandboxed systemd unit with a memory cap, Python libraries from Debian (patched by
   normal security updates), a ufw firewall script and an SSH hardening snippet.
 
@@ -109,7 +112,8 @@ upgrades. Install `unattended-upgrades` (recommended by the package) so security
 
 ### After installing
 
-1. Open `https://<server>/` (accept the temporary certificate), create the first admin, and set the **public
+1. Open `https://<server>/` (accept the temporary certificate), enter the **setup code** the installer printed
+   (`sudo cat /var/lib/certhaven/setup_code` shows it again), create the first admin, and set the **public
    base URL**, for example `http://pki.example.internal`. Use plain `http`: CRL clients do not use TLS, and
    nginx serves only `/crl/` and `/ca/` on port 80 and redirects everything else to HTTPS. The base URL is
    written into every certificate you issue, so choose a stable name before issuing anything.
@@ -175,7 +179,9 @@ sudo journalctl -u certhaven-notify        # email alert runs
   certificate stays, so devices can still download it. While the key is offline the root signs nothing, and
   the dashboard and email alerts warn 30 days before its CRL expires. To renew it, or to create or replace an
   intermediate, choose the file under **Import** with its password: certhaven attaches the key again and
-  re-signs the CRL at once. Take it offline again afterwards.
+  re-signs the CRL at once. Take it offline again afterwards. Backups made while the key was in certhaven still
+  hold it, encrypted: `sudo certhaven-purge-offline-keys` lists the copies on the server that do, and with `--yes`
+  removes the key from them while keeping the rest. Delete downloaded backups yourself.
 - **One worker only:** the unlocked key lives in a single process, so keep gunicorn at `--workers 1`
   (threads are fine).
 - **Email settings** are stored in `/var/lib/certhaven/notify.conf` (mode 0600), outside the database and its

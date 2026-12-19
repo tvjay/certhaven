@@ -30,6 +30,10 @@ from .services import crl_due
 EXPIRY_THRESHOLDS = (1, 7, 14, 30)
 EXPIRED_GRACE = timedelta(days=7)   # still report certificates that expired this recently
 STATE_RETENTION = timedelta(days=400)
+# Audit actions for a wrong password given by someone already logged in (see accounts.checked_verify).
+PASSWORD_FAILURES = ("unlock_failed", "password_change_failed", "password_reset_failed", "user_create_failed",
+                     "user_update_failed", "export_key_failed", "export_pkcs12_failed", "export_offline_key_failed",
+                     "key_offline_failed", "backup_failed", "restore_failed")
 
 
 @lru_cache(maxsize=1)
@@ -46,6 +50,7 @@ DEFAULT_FROM_NAME = "certhaven"
 SECURITY_MODES = ("starttls", "ssl", "none")
 # Mail ports only, so the SMTP setting cannot be used to probe other services from the server.
 SMTP_PORTS = (25, 465, 587, 2525)
+DEFAULT_PORTS = {"ssl": 465, "starttls": 587, "none": 25}
 _EMAIL_RE = re.compile(r"^[^@\s,<>\"]+@[^@\s,<>\"]+\.[^@\s,<>\"]+$")
 _HOST_RE = re.compile(r"^[A-Za-z0-9.-]+$|^\[[0-9A-Fa-f:.]+\]$")
 
@@ -116,6 +121,26 @@ def validate(values):
     return clean
 
 
+def _connection(cfg):
+    """Where the SMTP password is sent, and how: server, port, security and username."""
+    security = (cfg.get("SMTP_SECURITY") or "starttls").lower()
+    return (cfg.get("SMTP_HOST", "").lower(), str(cfg.get("SMTP_PORT") or DEFAULT_PORTS.get(security)), security,
+            cfg.get("SMTP_USER", ""))
+
+
+def kept_password(values):
+    """The stored SMTP password, for settings saved with the password left blank. It is only kept for the same
+    server and login: otherwise an admin session could send it to a server of its choosing."""
+    stored = read_config()
+    password = stored.get("SMTP_PASSWORD", "")
+    clean = validate(values)
+    if not password or not clean["SMTP_HOST"] or _connection(clean) == _connection(stored):
+        return password
+    if not clean["SMTP_USER"]:
+        return ""   # no login, so nothing to keep
+    raise ValueError("Enter the SMTP password again when changing the server, port, security or username.")
+
+
 def save_config(values):
     """Validate and write the settings file atomically with mode 0600."""
     clean = validate(values)
@@ -155,7 +180,7 @@ def send_email(cfg, subject, body):
     if security not in ("starttls", "ssl", "none"):
         raise ValueError(f"SMTP_SECURITY must be starttls, ssl or none, not {security!r}")
     host = cfg["SMTP_HOST"]
-    port = int(cfg.get("SMTP_PORT") or {"ssl": 465, "starttls": 587, "none": 25}[security])
+    port = int(cfg.get("SMTP_PORT") or DEFAULT_PORTS[security])
     msg = EmailMessage()
     msg["Subject"] = subject
     address = cfg.get("MAIL_FROM") or cfg.get("SMTP_USER") or f"certhaven@{hostname()}"
@@ -241,15 +266,19 @@ def collect(now, state):
     last = state.get("last_audit_id")
     if last is not None:
         failures = db.session.scalars(db.select(AuditLog).filter(
-            AuditLog.id > last, AuditLog.id <= newest, AuditLog.action == "login_failed")).all()
-        by_ip = defaultdict(list)
+            AuditLog.id > last, AuditLog.id <= newest,
+            AuditLog.action.in_(("login_failed", "attempts_blocked") + PASSWORD_FAILURES))).all()
+        groups = defaultdict(list)
         for row in failures:
-            by_ip[row.ip or "unknown"].append(row.ts)
-        for ip, times in sorted(by_ip.items()):
+            noun, rest = {"login_failed": ("failed login attempt", ""),
+                          "attempts_blocked": ("block", " after too many wrong passwords")}.get(
+                row.action, ("wrong password", f" entered by {row.username}"))
+            groups[row.ip or "unknown", noun, rest].append(row.ts)
+        for (ip, noun, rest), times in sorted(groups.items()):
             span = (f"at {times[0]:%Y-%m-%d %H:%M}" if len(times) == 1
                     else f"between {min(times):%Y-%m-%d %H:%M} and {max(times):%H:%M}")
             alerts.append((None, "Failed logins",
-                           f"{len(times)} failed login attempt{'s' if len(times) != 1 else ''} from {ip} {span} UTC"))
+                           f"{len(times)} {noun}{'s' if len(times) != 1 else ''}{rest} from {ip} {span} UTC"))
     return alerts, newest
 
 

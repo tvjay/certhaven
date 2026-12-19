@@ -61,6 +61,7 @@ LARGE_UPLOAD_ENDPOINTS = {"main.restore"}
 MAX_FAILURES = 5
 FAILURE_WINDOW = 15 * 60
 _failures = {}
+_block_logged = {}   # address -> when its block was last reported, see block_is_news()
 _failures_lock = threading.Lock()
 _last_sweep = 0.0
 
@@ -69,15 +70,15 @@ unlock_slots = threading.BoundedSemaphore(2)
 
 
 def _recent_failures(ip):
-    """Attempts from ip inside the window. IPs with none are dropped, so the table only
-    ever holds addresses that tried to log in during the last FAILURE_WINDOW."""
+    """Attempts from ip inside the window, as (time, account). IPs with none are dropped, so the table
+    only ever holds addresses that tried to log in during the last FAILURE_WINDOW."""
     cutoff = time.monotonic() - FAILURE_WINDOW
-    times = [t for t in _failures.get(ip, []) if t > cutoff]
-    if times:
-        _failures[ip] = times
+    attempts = [a for a in _failures.get(ip, []) if a[0] > cutoff]
+    if attempts:
+        _failures[ip] = attempts
     else:
         _failures.pop(ip, None)
-    return times
+    return attempts
 
 
 def _sweep(now):
@@ -88,30 +89,51 @@ def _sweep(now):
         return
     _last_sweep = now
     cutoff = now - FAILURE_WINDOW
-    for ip in [ip for ip, times in _failures.items() if not times or times[-1] <= cutoff]:
+    for ip in [ip for ip, attempts in _failures.items() if not attempts or attempts[-1][0] <= cutoff]:
         del _failures[ip]
+    for ip in [ip for ip, when in _block_logged.items() if when <= cutoff]:
+        del _block_logged[ip]
 
 
-def register_attempt(ip):
+def register_attempt(ip, account=None):
     """Count a login attempt before the password is checked, so parallel requests
-    cannot all slip past the limit. Returns False if the IP is over the limit."""
+    cannot all slip past the limit. Returns False if the IP is over the limit, counting all accounts."""
     with _failures_lock:
         _sweep(time.monotonic())
-        times = _recent_failures(ip)
-        if len(times) >= MAX_FAILURES:
+        attempts = _recent_failures(ip)
+        if len(attempts) >= MAX_FAILURES:
             return False
-        _failures[ip] = times + [time.monotonic()]
+        _failures[ip] = attempts + [(time.monotonic(), account)]
         return True
 
 
-def clear_failures(ip):
+def block_is_news(ip):
+    """True the first time a blocked address is seen in a window, so that hammering a blocked login adds one
+    audit entry rather than one per request."""
+    now = time.monotonic()
     with _failures_lock:
-        _failures.pop(ip, None)
+        if ip in _block_logged and now - _block_logged[ip] < FAILURE_WINDOW:
+            return False
+        _block_logged[ip] = now
+        return True
+
+
+def clear_failures(ip, account=None):
+    """Forget the attempts from ip on this account, after a correct password. Those on other accounts still
+    count: otherwise someone with any account could log in now and then to keep guessing an admin's password."""
+    with _failures_lock:
+        left = [a for a in _failures.get(ip, []) if a[1] != account]
+        if left:
+            _failures[ip] = left
+        else:
+            _failures.pop(ip, None)
+        _block_logged.pop(ip, None)
 
 
 def reset_failures():
     with _failures_lock:
         _failures.clear()
+        _block_logged.clear()
 
 
 def csrf_token():
@@ -180,7 +202,10 @@ def required_role(endpoint, method):
 
 
 def safe_next(target):
-    if target and target.startswith("/") and not target.startswith("//") and "\\" not in target:
+    """target if it is a path on this site, else the dashboard. Control characters are refused because browsers
+    and werkzeug drop tabs and line breaks, which turns "/<tab>/host" into "//host"."""
+    if (target and target.startswith("/") and not target.startswith("//") and "\\" not in target
+            and not any(ord(c) < 32 or ord(c) == 127 for c in target)):
         return target
     return url_for("main.dashboard")
 
@@ -227,7 +252,8 @@ def init_app(app):
                 request.max_content_length = MAX_RESTORE_SIZE   # before the form is parsed
             sent = request.form.get("_csrf", "")
             expected = session.get("csrf", "")
-            if not expected or not hmac.compare_digest(sent, expected):
+            # As bytes: compare_digest refuses text that is not ASCII.
+            if not expected or not hmac.compare_digest(sent.encode("utf-8", "replace"), expected.encode()):
                 abort(400, "Invalid or missing CSRF token. Reload the page and try again.")
 
         if request.endpoint is None or request.endpoint in PUBLIC_ENDPOINTS:

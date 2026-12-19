@@ -59,7 +59,8 @@
         <label>Password
           <input type="password" name="smtp_password" autocomplete="new-password"
                  placeholder="{{ 'Saved — leave blank to keep' if notify.password_set else '' }}">
-          <small>For Gmail or Microsoft 365, use an app password.</small>
+          <small>For Gmail or Microsoft 365, use an app password.{% if notify.password_set %} Enter it again when you
+            change the server, port, security or username.{% endif %}</small>
         </label>
         {% if notify.password_set %}<label class="check small"><input type="checkbox" name="clear_password" value="1"> Remove saved password</label>{% endif %}
       </div>
@@ -109,7 +110,12 @@
   <h2>Backup</h2>
   <p>Download a consistent copy of the database: users, private keys (still encrypted), certificates with their
      names, settings and the audit log. Email settings are not included.</p>
-  <a class="btn" href="{{ url_for('main.backup') }}">Download backup</a>
+  <form method="post" action="{{ url_for('main.backup') }}">
+    {{ csrf_field() }}
+    <label>Your password <input type="password" name="admin_password" required autocomplete="current-password">
+      <small>Confirms it is you.</small></label>
+    <button class="btn">Download backup</button>
+  </form>
 
   <h3>Restore</h3>
   <p class="small">Replaces <strong>everything</strong> on this server with the backup. The current database is

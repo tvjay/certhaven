@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.11.13 — 2026-12-19
+
+More fixes from the audit of 0.11.11.
+
+- **Exported key files are much harder to crack.** File passwords need at least 12 characters, and guessing one now
+  takes 600,000 rounds of work for a PEM key and 300,000 for a `.p12` file. It was 2,048 for both: the contents of
+  a `.p12` used more, but its integrity check did not. Export again, with a new password, any file you rely on.
+- **Renewing copies every limit of the old certificate**, such as Name Constraints and extended key usages certhaven
+  does not know. They used to be dropped silently from imported certificates. A renewed CA also keeps its key
+  identifier, so the certificates it already issued still chain to it.
+- **Logging in no longer resets the password limit for other accounts.** Anyone with an account could use that to
+  keep guessing another user's password.
+- **New command `certhaven-purge-offline-keys`** removes the keys of offline CAs from the backups kept on the
+  server. A CA's page now says that earlier backups still hold its key.
+- **First-time setup asks for a setup code** that the installer prints, so a stranger who finds a new install cannot
+  make themselves its admin. Existing installations are not affected.
+
+## 0.11.12 — 2026-12-19
+
+Security fixes from an audit of 0.11.11.
+
+- **Exporting a private key, downloading a backup, raising a user's role and enabling an account ask for your own
+  password**, so an unattended or stolen admin session is not enough. A backup is now requested with a form, so a
+  script that fetched `/settings/backup` directly no longer works.
+- **Logging out ends your sessions on every device.** A copy of the session cookie used to keep working.
+- **CSRs with weak or unsupported keys are refused**, such as RSA under 2048 bits. Importing private keys already
+  had this check.
+- **A revoked certificate cannot be renewed**, and a key whose certificate was revoked as compromised cannot be
+  certified again, by renewing, issuing or signing a CSR.
+- **The saved SMTP password is only reused for the same server, port, security and username.** Changing any of
+  them asks for it again.
+- **Every wrong password is in the audit log and the email alerts**, not only failed logins, along with the first
+  attempt blocked by the rate limit.
+- Links to the login and unlock pages can no longer redirect to another site, and a malformed CSRF token gets a
+  normal error page instead of a server error.
+
 ## 0.11.11 — 2026-12-13
 
 - **License changed to the GNU General Public License v3.0 or later** (GPL), from the AGPL. Earlier releases

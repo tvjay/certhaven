@@ -3,6 +3,7 @@ from flask import Blueprint, flash, redirect, render_template, request, url_for
 from .. import accounts, services
 from ..models import ROLE_DESCRIPTIONS, ROLE_LABELS, ROLES, User, db
 from ..security import MIN_PASSWORD, current_user
+from . import confirm_own_password
 
 bp = Blueprint("users", __name__)
 
@@ -11,16 +12,6 @@ def _render_form(user=None, values=None):
     return render_template("user_form.html", user=user, values=values or {}, roles=ROLES,
                            role_labels=ROLE_LABELS, role_descriptions=ROLE_DESCRIPTIONS,
                            min_password=MIN_PASSWORD)
-
-
-def _check_own_password(me, failed_action, username):
-    """Asked again before setting anyone's password, so that an unattended admin session cannot create an
-    account or take one over."""
-    ok, _ = accounts.checked_verify(me, request.form.get("admin_password", ""), request.remote_addr or "?")
-    if not ok:
-        services.audit(failed_action, username)
-        db.session.commit()
-        raise ValueError("Your password is incorrect.")
 
 
 @bp.route("/users")
@@ -40,7 +31,7 @@ def new():
             role = accounts.check_role(form.get("role"))
             password = form.get("password", "")
             accounts.check_new_password(password, form.get("confirm", ""))
-            _check_own_password(current_user(), "user_create_failed", username)
+            confirm_own_password("user_create_failed", username)
         except ValueError as exc:
             flash(str(exc), "error")
             return _render_form(values=form)
@@ -82,7 +73,10 @@ def edit(id):
                                  "the keys are protected with each user's own password.")
             if password:
                 accounts.check_new_password(password, form.get("confirm", ""))
-                _check_own_password(me, "password_reset_failed", user.username)
+            # Asked for anything that gives someone access; taking access away stays quick.
+            more_access = ROLES.index(role) > ROLES.index(user.role) or (user.disabled and not disabled)
+            if password or more_access:
+                confirm_own_password("password_reset_failed" if password else "user_update_failed", user.username)
         except ValueError as exc:
             flash(str(exc), "error")
             return _render_form(user, values=form)

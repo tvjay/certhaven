@@ -1,10 +1,10 @@
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 from sqlalchemy.orm import selectinload
 
-from .. import services
+from .. import accounts, services
 from ..crypto import keys as keylib
 from ..models import Key, db
-from . import download, safe_filename
+from . import confirm_own_password, download, file_password, safe_filename
 
 bp = Blueprint("keys", __name__)
 
@@ -48,14 +48,13 @@ def new():
 @bp.post("/keys/<int:id>/export")
 def export(id):
     row = db.get_or_404(Key, id)
-    password = request.form.get("password", "")
-    if password != request.form.get("confirm", ""):
-        flash("The passwords do not match.", "error")
-        return redirect(url_for(".index"))
-    if not password and not request.form.get("unencrypted"):
-        flash("Enter a password, or tick “Export without a password” to download the key unprotected.", "error")
+    try:
+        password = file_password()
+        confirm_own_password("export_key_failed", row.name)
+    except (ValueError, accounts.CheckRefused) as exc:
+        flash(f"The key was not exported: {exc}", "error")
         return redirect(url_for(".index") + f"#key-{row.id}")
-    pem = keylib.to_pem(services.load_private_key(row), password or None)
+    pem = keylib.to_pem(services.load_private_key(row), password)
     services.audit("export_key", f"{row.name} ({'encrypted' if password else 'unencrypted'})")
     db.session.commit()
     return download(pem, f"{safe_filename(row.name, f'key-{row.id}')}.key", "application/x-pem-file")

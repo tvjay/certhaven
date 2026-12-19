@@ -1,0 +1,66 @@
+#!/usr/bin/python3 -I
+"""Remove the private keys of offline CAs from the database copies kept on this server.
+
+Taking a CA's key offline removes it from the live database, but earlier backups still hold it (encrypted).
+Run as root. Without --yes it only lists what it would remove. The rest of each backup is kept.
+"""
+import argparse
+import glob
+import os
+import sqlite3
+import sys
+
+parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+parser.add_argument("--yes", action="store_true", help="remove the keys; this cannot be undone")
+parser.add_argument("--data-dir", default="/var/lib/certhaven", help=argparse.SUPPRESS)
+parser.add_argument("--backup-dir", default="/var/backups/certhaven", help=argparse.SUPPRESS)
+args = parser.parse_args()
+
+live = os.path.join(args.data_dir, "certhaven.db")
+try:
+    con = sqlite3.connect(f"file:{live}?mode=ro", uri=True)
+    # Offline means the key was here once: certhaven has signed a CRL for the CA but no longer holds its key.
+    offline = dict(con.execute(
+        "SELECT pubkey_fp, name FROM certificates WHERE is_ca AND key_id IS NULL AND pubkey_fp IS NOT NULL "
+        "AND id IN (SELECT ca_id FROM crls) AND pubkey_fp NOT IN (SELECT fingerprint FROM keys)"))
+    con.close()
+except sqlite3.Error as exc:
+    sys.exit(f"Cannot read {live}: {exc}. Run this as root.")
+if not offline:
+    sys.exit("No CA key is offline, so there is nothing to remove.")
+
+copies = sorted(p for d in (args.data_dir, args.backup_dir) for p in glob.glob(os.path.join(d, "*.db"))
+                if p != live and not os.path.islink(p))
+found = failed = 0
+for path in copies:
+    try:
+        con = sqlite3.connect(f"file:{path}?mode={'rw' if args.yes else 'ro'}", uri=True)
+        try:
+            rows = [(i, fp) for i, fp in con.execute("SELECT id, fingerprint FROM keys") if fp in offline]
+            if rows and args.yes:
+                before = os.stat(path)
+                con.execute("PRAGMA secure_delete = ON")
+                with con:
+                    for key_id, _ in rows:
+                        for table in ("certificates", "csrs"):
+                            con.execute(f"UPDATE {table} SET key_id = NULL WHERE key_id = ?", (key_id,))
+                        con.execute("DELETE FROM keys WHERE id = ?", (key_id,))
+                con.execute("VACUUM")
+                os.utime(path, (before.st_atime, before.st_mtime))   # old backups are removed by age
+        finally:
+            con.close()
+    except (sqlite3.Error, OSError) as exc:
+        print(f"{path}: could not be checked: {exc}", file=sys.stderr)
+        failed += 1
+        continue
+    for _, fp in rows:
+        found += 1
+        print(f"{path}: {'removed' if args.yes else 'contains'} the key for {offline[fp]}")
+
+if not found and not failed:
+    print(f"None of the {len(copies)} database copies on this server holds an offline key.")
+elif found and not args.yes:
+    print("\nNothing was changed. First check that you can open your offline key file, then run this again with --yes.")
+if found:
+    print("Backups you downloaded or copied elsewhere are not included; delete those yourself.")
+sys.exit(1 if failed else 0)

@@ -2,10 +2,10 @@
 import re
 
 from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.serialization import pkcs12
 
-from . import keys
+from . import keys, openssl
 
 _PEM_RE = re.compile(rb"-----BEGIN ([A-Z0-9 ]+)-----\r?\n.*?-----END \1-----", re.S)
 
@@ -71,11 +71,7 @@ def _load_pkcs12(data, password):
 
 def pkcs12_bytes(name, private_key, cert, chain, password):
     if password:
-        enc = (serialization.PrivateFormat.PKCS12.encryption_builder()
-               .kdf_rounds(50000)
-               .key_cert_algorithm(pkcs12.PBES.PBESv2SHA256AndAES256CBC)
-               .hmac_hash(hashes.SHA256())
-               .build(password.encode()))
-    else:
-        enc = serialization.NoEncryption()
-    return pkcs12.serialize_key_and_certificates(name.encode(), private_key, cert, chain or None, enc)
+        pems = [keys.to_pem(private_key)] + [c.public_bytes(serialization.Encoding.PEM) for c in [cert, *chain]]
+        return openssl.pkcs12(name, pems, password)
+    return pkcs12.serialize_key_and_certificates(name.encode(), private_key, cert, chain or None,
+                                                 serialization.NoEncryption())

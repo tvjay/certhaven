@@ -23,6 +23,7 @@ OFFLINE_CRL_DUE_MARGIN = timedelta(days=30)
 CRL_DAYS_MIN, CRL_DAYS_MAX = 8, 365
 CRLS_KEPT = 5
 MAX_VALIDITY_DAYS = 36500
+COMPROMISED = ("keyCompromise", "cACompromise")
 
 
 def audit(action, detail=""):
@@ -85,6 +86,13 @@ def key_for_public(public_key):
 
 def _key_with_fingerprint(fp):
     return db.session.scalar(db.select(Key).filter_by(fingerprint=fp))
+
+
+def key_compromised(fp):
+    """True if a certificate for the key with this fingerprint was revoked because the key leaked."""
+    return any(db.session.scalar(db.select(model.id).filter(
+        model.pubkey_fp == fp, model.revocation_reason.in_(COMPROMISED)).limit(1)) is not None
+        for model in (Certificate, DeletedRevocation))
 
 
 # --- certificates ---------------------------------------------------------
@@ -178,10 +186,13 @@ def aia_url(ca_id):
     return f"{base}/ca/{ca_id}.crt" if base else None
 
 
-def issue_certificate(*, name, subject, public_key, key_row, issuer_row, profile, sans, days):
-    """Sign a new certificate. issuer_row=None means self-signed with key_row."""
+def issue_certificate(*, name, subject, public_key, key_row, issuer_row, profile, sans, days, kept=()):
+    """Sign a new certificate. issuer_row=None means self-signed with key_row. kept: see certs.issue."""
     if not 1 <= days <= MAX_VALIDITY_DAYS:
         raise ValueError(f"Validity must be between 1 and {MAX_VALIDITY_DAYS} days.")
+    keylib.check_supported(public_key)
+    if key_compromised(keylib.fingerprint(public_key)):
+        raise ValueError("A certificate for this key was revoked because the key was compromised. Use a new key.")
     now = utcnow()
     not_before = now - timedelta(minutes=5)
     not_after = now + timedelta(days=days)
@@ -213,7 +224,7 @@ def issue_certificate(*, name, subject, public_key, key_row, issuer_row, profile
 
     cert = certlib.issue(subject=subject, public_key=public_key, signer_key=signer,
                          issuer_cert=issuer_cert, profile=profile, sans=sans,
-                         not_before=not_before, not_after=not_after, crl_url=crl, aia_url=aia)
+                         not_before=not_before, not_after=not_after, crl_url=crl, aia_url=aia, kept=kept)
     row, _ = save_cert(cert, name)
     if key_row is not None:
         row.key = key_row
@@ -225,14 +236,16 @@ def issue_certificate(*, name, subject, public_key, key_row, issuer_row, profile
 
 
 def renew(row):
+    if row.revoked_at:
+        raise ValueError("This certificate is revoked, so it cannot be renewed. Issue a new one with a new key.")
     cert = row.x509
-    profile, sans = certlib.profile_from_cert(cert)
+    profile, kept = certlib.for_renewal(cert)
     days = max(1, (row.not_after - row.not_before).days)
     if not row.self_signed and row.issuer is None:
         raise ValueError("The issuer of this certificate is not in the database.")
     return issue_certificate(name=row.name, subject=cert.subject, public_key=cert.public_key(),
                              key_row=row.key, issuer_row=None if row.self_signed else row.issuer,
-                             profile=profile, sans=sans, days=days)
+                             profile=profile, sans=[], days=days, kept=kept)
 
 
 def revoke(row, reason):
@@ -253,7 +266,8 @@ def delete_cert(row):
     kept = None
     if row.on_crl and row.issuer_id:
         kept = DeletedRevocation(ca_id=row.issuer_id, name=row.name, serial=row.serial, revoked_at=row.revoked_at,
-                                 revocation_reason=row.revocation_reason, not_after=row.not_after)
+                                 revocation_reason=row.revocation_reason, not_after=row.not_after,
+                                 pubkey_fp=row.pubkey_fp)
         db.session.add(kept)
     for req in db.session.scalars(db.select(CSR).filter_by(cert_id=row.id)):
         req.cert = None
@@ -337,6 +351,7 @@ def refresh_due_crls():
 # --- CSRs -----------------------------------------------------------------
 
 def save_csr(csr, name=None):
+    keylib.check_supported(csr.public_key())
     pem = csr.public_bytes(serialization.Encoding.PEM).decode()
     pubkey_fp = keylib.fingerprint(csr.public_key())
     existing = db.session.scalar(db.select(CSR).filter_by(pubkey_fp=pubkey_fp, pem=pem))

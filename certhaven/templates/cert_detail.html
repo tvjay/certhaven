@@ -120,8 +120,8 @@
     {% if can('admin') %}
     <details {{ 'open' if offline_downloaded }}>
       <summary>Take the key offline</summary>
-      <p class="small">The key is removed from certhaven and kept only in a file you store offline, for example on two
-        USB drives. The certificate stays, so devices can still download it. While the key is offline this CA cannot
+      <p class="small">The key is removed from certhaven and kept in a file you store offline, for example on two
+        USB drives. Earlier backups still hold it, encrypted, until you clean them; the page shows how afterwards. The certificate stays, so devices can still download it. While the key is offline this CA cannot
         sign anything, and its CRL can only be renewed by importing the file. Usually only a root CA is kept offline;
         issue certificates from an intermediate.</p>
       <ol class="small">
@@ -135,6 +135,7 @@
           <label>File password <input type="password" name="password" minlength="12" autocomplete="new-password" required></label>
           <label>Repeat it <input type="password" name="confirm" minlength="12" autocomplete="new-password" required></label>
         </div>
+        <label>Your certhaven password <input type="password" name="admin_password" autocomplete="current-password" required></label>
         <button class="btn">1. Download offline copy (.p12)</button>
       </form>
       {% if offline_downloaded %}
@@ -157,6 +158,17 @@
     <p class="small">Its CRL is valid until <strong>{{ row.latest_crl.next_update|d }}</strong>. Before then, import
       the key file under <a href="{{ url_for('importer.index') }}">Import</a> (with its password); certhaven
       re-signs the CRL as soon as the key is back. You can take it offline again afterwards.</p>
+    {% if can('admin') %}
+    <details>
+      <summary>Remove the key from earlier backups</summary>
+      <p class="small">Backups made while the key was here still hold it, encrypted. Anyone with such a backup and a
+        password from that time could recover it, and restoring one brings the key back. First check that you can
+        open your offline file. Then, on the server, list the copies that hold the key, and remove it from them:</p>
+      <pre>sudo certhaven-purge-offline-keys
+sudo certhaven-purge-offline-keys --yes</pre>
+      <p class="small">The rest of each backup is kept. Delete backups you downloaded or copied elsewhere yourself.</p>
+    </details>
+    {% endif %}
   {% else %}
     <p class="muted">certhaven does not have this CA's private key. Import it under
       <a href="{{ url_for('importer.index') }}">Import</a> to issue certificates and CRLs from this CA.</p>
@@ -167,7 +179,7 @@
 {% if manage %}
 <section class="card">
   <h2>Actions</h2>
-  {% if row.self_signed and row.key or row.issuer and row.issuer.key %}
+  {% if not row.revoked_at and (row.self_signed and row.key or row.issuer and row.issuer.key) %}
   <form method="post" action="{{ url_for('certs.renew', id=row.id) }}" data-confirm="Issue a new certificate with the same key, subject and extensions?">
     {{ csrf_field() }}<button class="btn">Renew (same key)</button>
   </form>

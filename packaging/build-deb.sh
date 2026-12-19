@@ -21,7 +21,7 @@ fi
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 PKG="$STAGE/certhaven"
-install -d "$PKG/DEBIAN" "$PKG/usr/lib/certhaven" "$PKG/usr/lib/systemd/system" \
+install -d "$PKG/DEBIAN" "$PKG/usr/sbin" "$PKG/usr/lib/certhaven" "$PKG/usr/lib/systemd/system" \
            "$PKG/usr/share/certhaven" "$PKG/usr/share/doc/certhaven"
 
 # Application
@@ -31,6 +31,7 @@ find "$PKG" -name __pycache__ -type d -prune -exec rm -rf {} +
 date -u -d "@$SOURCE_DATE_EPOCH" +%Y-%m-%dT%H:%M:%SZ > "$PKG/usr/lib/certhaven/certhaven/BUILD_DATE"
 install -m 0644 "$SRC/wsgi.py" "$PKG/usr/lib/certhaven/"
 install -m 0755 "$SRC/deploy/certhaven-backup" "$PKG/usr/lib/certhaven/certhaven-backup"
+install -m 0755 "$SRC/deploy/certhaven-purge-offline-keys" "$PKG/usr/sbin/"
 
 # systemd units
 install -m 0644 "$SRC/deploy/certhaven.service" "$SRC/deploy/certhaven-notify.service" \
